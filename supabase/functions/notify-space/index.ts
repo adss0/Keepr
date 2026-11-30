@@ -75,7 +75,10 @@ Deno.serve(async (request) => {
     .is("notified_at", null)
     .gte("created_at", dayAgo)
     .select("id, space_id, actor_id, actor_name, kind, title, detail");
-  if (claimError) return json({ error: claimError.message }, 500);
+  if (claimError) {
+    console.error(claimError);
+    return json({ error: "Couldn't send notifications" }, 500);
+  }
   const activities = ((claimed ?? []) as Activity[]).filter((activity) => messageFor(activity)).slice(0, MAX_ACTIVITY);
   if (activities.length === 0) return json({ sent: 0 });
 
