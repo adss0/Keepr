@@ -1,16 +1,18 @@
 // Keepr for Windows: a window onto the published web app, so it's always the latest version without reinstalling.
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, session, shell } = require("electron");
 const path = require("node:path");
 
 const APP_URL = "https://keepr-receipts.expo.app";
 const APP_ORIGIN = new URL(APP_URL).origin;
-/** Sign-in pages that must open inside the window so the session comes back to Keepr. */
-const SIGN_IN_HOSTS = [/\.supabase\.co$/, /^accounts\.google\.com$/];
+/** Sign-in pages that must open inside the window so the session comes back to Keepr. Only Keepr's own Supabase project. */
+const SIGN_IN_HOSTS = ["pfqclllmquqfzuqfxffl.supabase.co", "accounts.google.com"];
+/** Browser permissions Keepr uses. Electron grants every permission to every page unless told otherwise. */
+const PERMISSIONS = ["clipboard-sanitized-write"];
 
 function staysInWindow(url) {
   try {
     const { origin, hostname, protocol } = new URL(url);
-    return origin === APP_ORIGIN || (protocol === "https:" && SIGN_IN_HOSTS.some((host) => host.test(hostname)));
+    return origin === APP_ORIGIN || (protocol === "https:" && SIGN_IN_HOSTS.includes(hostname));
   } catch {
     return false;
   }
@@ -19,6 +21,29 @@ function staysInWindow(url) {
 function openOutside(url) {
   // Only web links: never hand file:// or other schemes to the system.
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
+}
+
+// Links to other sites (a shop's page, help pages) open in the normal browser. Applies to every window, including
+// ones a page opens.
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (staysInWindow(url)) return { action: "allow" };
+    openOutside(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (staysInWindow(url)) return;
+    event.preventDefault();
+    openOutside(url);
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+});
+
+function limitPermissions() {
+  const allowed = (contents, permission) =>
+    PERMISSIONS.includes(permission) && !!contents && contents.getURL().startsWith(`${APP_ORIGIN}/`);
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done) => done(allowed(contents, permission)));
+  session.defaultSession.setPermissionCheckHandler((contents, permission) => allowed(contents, permission));
 }
 
 function createWindow() {
@@ -32,18 +57,6 @@ function createWindow() {
     backgroundColor: "#21201C",
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
-
-  // Links to other sites (a shop's page, help pages) open in the normal browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (staysInWindow(url)) return { action: "allow" };
-    openOutside(url);
-    return { action: "deny" };
-  });
-  win.webContents.on("will-navigate", (event, url) => {
-    if (staysInWindow(url)) return;
-    event.preventDefault();
-    openOutside(url);
   });
 
   // No internet: a plain page with a retry button instead of Chromium's error.
@@ -65,6 +78,9 @@ if (!app.requestSingleInstanceLock()) {
       win.focus();
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    limitPermissions();
+    createWindow();
+  });
   app.on("window-all-closed", () => app.quit());
 }
