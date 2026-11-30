@@ -96,7 +96,7 @@ async function signedInCaller(request: Request): Promise<Caller | undefined> {
 
 /**
  * Counts this scan against the caller's daily allowance (record_scan in the database) and says whether it's
- * within it. Before the security-fixes migration has run, the function doesn't exist yet and every scan is allowed.
+ * within it. If the scan can't be counted it isn't allowed: otherwise making the count fail would lift the limit.
  */
 async function withinDailyScans(caller: Caller): Promise<boolean> {
   const response = await fetch(`${caller.supabaseUrl}/rest/v1/rpc/record_scan`, {
@@ -105,11 +105,10 @@ async function withinDailyScans(caller: Caller): Promise<boolean> {
     body: "{}",
   });
   if (!response.ok) {
-    console.error(`record_scan failed: ${response.status} ${await response.text()}`);
-    return true;
+    throw new Error(`record_scan failed: ${response.status} ${await response.text()}`);
   }
-  const scans = await response.json().catch(() => 0);
-  return typeof scans !== "number" || scans <= (caller.guest ? DAILY_SCANS.guest : DAILY_SCANS.signedIn);
+  const scans = await response.json();
+  return typeof scans === "number" && scans <= (caller.guest ? DAILY_SCANS.guest : DAILY_SCANS.signedIn);
 }
 
 Deno.serve(async (request) => {
@@ -133,7 +132,14 @@ Deno.serve(async (request) => {
   if (!image || image.length > MAX_IMAGE_BASE64_LENGTH) return json({ error: "The file is missing or larger than 5 MB" }, 400);
   if (!ALLOWED_MEDIA_TYPES.includes(mediaType)) return json({ error: "Use a photo, screenshot or PDF" }, 400);
 
-  if (!(await withinDailyScans(caller))) {
+  let allowed: boolean;
+  try {
+    allowed = await withinDailyScans(caller);
+  } catch (error) {
+    console.error(error);
+    return json({ error: "The scanning service had a problem. Try again." }, 503);
+  }
+  if (!allowed) {
     return json(
       { error: caller.guest ? "That's today's limit for scanning without an account. Sign in to scan more." : "That's today's scanning limit. Try again tomorrow." },
       429,
@@ -160,8 +166,8 @@ Deno.serve(async (request) => {
     console.error(`Gemini request failed (${status ?? "no status"}): ${reason}`);
     if (status === 429) return json({ error: "Too many scans right now. Try again in a minute." }, 429);
     if (status === 400 || status === 401 || status === 403) {
-      // Gemini's reason (bad key, API not enabled, region not supported) is what's needed to fix the setup.
-      return json({ error: `Receipt scanning isn't set up correctly on the server. Gemini said: ${reason}` }, 500);
+      // Gemini's reason is in the function's log. It's never sent to the app, as Google can quote the API key in it.
+      return json({ error: "Receipt scanning isn't set up correctly on the server." }, 500);
     }
     return json({ error: "The scanning service had a problem. Try again." }, 502);
   }

@@ -24,6 +24,7 @@ Supabase's free tier is enough for Keepr.
 5. And with [`supabase/migrations/20261119000000_receipt_status.sql`](../supabase/migrations/20261119000000_receipt_status.sql), which saves whether a receipt was returned, claimed or archived.
 6. And with [`supabase/migrations/20261120000000_receipt_printed_text.sql`](../supabase/migrations/20261120000000_receipt_printed_text.sql), which keeps the words printed on scanned receipts for search.
 7. And with [`supabase/migrations/20261121000000_space_activity_roles_push.sql`](../supabase/migrations/20261121000000_space_activity_roles_push.sql), which adds each space's activity feed, role changes, notification choices and push tokens.
+8. And with every later file in [`supabase/migrations`](../supabase/migrations), in order of their names. The last two, `security_fixes` and `security_hardening`, close security holes, so don't skip them.
 
 This creates the `receipts` and `subscriptions` tables with **row level security**, so each person can only ever read or change their own data. The second file adds a private `receipt-photos` storage bucket for receipt photos (each person can only reach their own folder), and stops the anonymous sessions used for signed-out scanning from reading or writing any data.
 
@@ -59,6 +60,8 @@ Supabase only sends people back to addresses on its allow list. This is needed f
    - `keepr://**` (the installed app)
 
    Then click **Save URLs**.
+
+   Before other people use Keepr, remove `exp://**` and the `localhost` address: sign-in links carry the sign-in itself, and those two would let one be sent to another app or page.
 
 ## 5. Sign in
 

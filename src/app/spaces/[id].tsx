@@ -292,7 +292,7 @@ function PeopleTab({ space, onError }: { space: Space; onError: (message: string
         <View style={card}>
           <Text style={[styles.title, { color: theme.text }]}>Invite people</Text>
           <Text style={[styles.body, { color: theme.textMuted }]}>Send a code. Anyone with it can join for the next 7 days.</Text>
-          {space.kind === "organization" && (
+          {owner && space.kind === "organization" && (
             <Segmented
               label="They join as"
               value={inviteRole}
